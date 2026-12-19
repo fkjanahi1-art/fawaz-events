@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>التذكرة</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="pill" href="index.html"><span class="logo" id="logo"></span><span data-t="brand"></span></a>
+  <button class="round" id="langBtn" type="button" aria-label="Language"></button>
+</header>
+<main class="wrap">
+  <p class="empty" id="msg">…</p>
+  <div class="card pad ticket hidden" id="tix">
+    <div class="banner ok hidden" id="newBanner" data-t="done"></div>
+    <h2 data-t="tixh"></h2>
+    <p class="mute" id="nm" style="margin:0"></p>
+    <div class="qr" id="qr"></div>
+    <div class="code" id="code"></div>
+    <div id="inTag" class="hidden" style="margin-top:8px"><span class="tag ok" data-t="attendedT"></span></div>
+    <div class="tear"></div>
+    <b id="title" style="font-size:18px"></b>
+    <p class="mute small" id="when" style="margin:4px 0"></p>
+    <p class="mute small" id="loc" style="margin:0 0 14px"></p>
+    <p class="note" data-t="saveLink"></p>
+    <div class="btns" style="justify-content:center">
+      <a class="btn ghost" id="gcal" target="_blank" rel="noopener" data-t="addcal"></a>
+      <button class="btn line" id="copy" type="button" data-t="copyLink"></button>
+      <a class="btn line" id="evLink" data-t="openEvent"></a>
+    </div>
+  </div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+<script>
+{
+  const code = (qs("c") || "").toUpperCase();
+  const link = location.origin + location.pathname + "?c=" + encodeURIComponent(code);
+  let tk = null;
+  function render() {
+    if (!tk) return;
+    $("nm").textContent = tk.name; $("code").textContent = tk.code; $("title").textContent = tk.title;
+    $("when").textContent = fDate(tk.starts_at) + " · " + fTime(tk.starts_at) + " – " + fTime(tk.ends_at);
+    $("loc").textContent = tk.location;
+    $("gcal").href = gcalLink(tk);
+    $("evLink").href = "event.html?e=" + encodeURIComponent(tk.slug);
+    $("inTag").classList.toggle("hidden", !tk.checked_in);
+  }
+  $("copy").addEventListener("click", () => copyText(link));
+  initLang(render);
+  (async () => {
+    const { data } = code ? await sb.rpc("get_ticket", { p_code: code }) : { data: null };
+    tk = data && data[0];
+    if (!tk) { $("msg").textContent = t("ticketNF"); return; }
+    $("msg").classList.add("hidden"); $("tix").classList.remove("hidden");
+    $("newBanner").classList.toggle("hidden", !qs("new"));
+    if (window.QRCode) new QRCode($("qr"), { text: link, width: 440, height: 440, correctLevel: QRCode.CorrectLevel.M });
+    else $("qr").textContent = tk.code;
+    try { localStorage.setItem("ticket-" + tk.slug, tk.code); } catch {}
+    render();
+  })();
+}
+</script>
+</body>
+</html>
