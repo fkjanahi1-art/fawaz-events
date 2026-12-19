@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>الفعاليات</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="pill" href="index.html"><span class="logo" id="logo"></span><span data-t="brand"></span></a>
+  <div class="topR"><a class="btn line" href="dashboard.html" data-t="organizers"></a><button class="round" id="langBtn" type="button" aria-label="Language"></button></div>
+</header>
+<main class="wrap">
+  <h1 data-t="upcoming"></h1>
+  <div class="evlist" id="list"><p class="empty">…</p></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+<script>
+{
+  let events = [];
+  function render() {
+    document.title = t("brand");
+    $("list").innerHTML = events.length ? events.map(e => `
+      <a class="ev" href="event.html?e=${encodeURIComponent(e.slug)}">
+        <div class="cal"><small>${esc(fmt(e.starts_at, { month: "short" }))}</small><b>${esc(fmt(e.starts_at, { day: "numeric" }))}</b></div>
+        <div class="grow"><b>${esc(e.title)}</b><span>${esc(fTime(e.starts_at))} · ${esc(e.location)}</span></div>
+      </a>`).join("") : `<p class="empty">${esc(t("noEvents"))}</p>`;
+  }
+  initLang(render);
+  sb.from("events").select("slug,title,location,starts_at,ends_at")
+    .eq("published", true).gte("ends_at", new Date().toISOString()).order("starts_at")
+    .then(({ data, error }) => { events = data || []; if (error) $("list").innerHTML = `<p class="empty">${esc(t("errNet"))}</p>`; else render(); });
+}
+</script>
+</body>
+</html>
