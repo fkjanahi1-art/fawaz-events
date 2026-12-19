@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>الفعالية</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top" style="position:relative;z-index:2">
+  <a class="pill" href="index.html"><span class="logo" id="logo"></span><span data-t="brand"></span></a>
+  <button class="round" id="langBtn" type="button" aria-label="Language"></button>
+</header>
+<div class="hero" id="hero"></div>
+
+<main class="wrap" id="main">
+  <p class="empty" id="msg">…</p>
+  <div id="ev" class="hidden">
+    <span class="chip" id="dchip" style="margin-top:-18px;position:relative"></span>
+    <h1 id="title"></h1>
+    <div class="card">
+      <div class="row">
+        <div class="cal"><small id="mon"></small><b id="day"></b></div>
+        <div class="grow"><b id="dlong"></b><span id="time"></span></div>
+        <a id="gcal" target="_blank" rel="noopener" data-t="addcal"></a>
+      </div>
+      <div class="row" id="locRow">
+        <div class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg></div>
+        <div class="grow"><b id="place"></b></div>
+        <a id="map" target="_blank" rel="noopener" data-t="dir"></a>
+      </div>
+    </div>
+    <p class="note" id="closes"></p>
+    <p class="note" data-t="qrnote"></p>
+    <section id="aboutBox" style="margin-top:18px"><h2 data-t="about"></h2><p class="desc mute" id="desc"></p></section>
+  </div>
+</main>
+
+<div class="bar hidden" id="bar"><div>
+  <div class="grow"><b data-t="free"></b><span id="sub"></span></div>
+  <button class="btn" id="open" type="button"></button>
+</div></div>
+
+<div class="sheet" id="regSheet" role="dialog" aria-modal="true" aria-labelledby="regH">
+  <form class="panel" id="form" novalidate>
+    <h2 id="regH" data-t="regh"></h2>
+    <p class="mute small" data-t="regp"></p>
+    <label for="fn" data-t="name"></label><input id="fn" autocomplete="name" maxlength="120">
+    <label for="ph" data-t="phone"></label><input id="ph" type="tel" inputmode="tel" autocomplete="tel" placeholder="3xxxxxxx" dir="ltr">
+    <label for="em" data-t="email"></label><input id="em" type="email" autocomplete="email" dir="ltr">
+    <div id="extra"></div>
+    <div class="err" id="err" role="alert"></div>
+    <div class="btns" style="margin-top:10px"><button class="btn ghost" type="button" id="cancel" data-t="cancel" style="flex:1"></button><button class="btn" type="submit" id="submit" data-t="confirm" style="flex:2"></button></div>
+  </form>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+<script>
+{
+  $("hero").innerHTML = HERO;
+  const slug = qs("e");
+  const mineKey = "ticket-" + slug;
+  let ev = null, count = 0;
+
+  const status = () => {
+    if (!ev) return "none";
+    if (Date.now() > new Date(ev.closes_at || ev.ends_at)) return "closed";
+    if (ev.capacity && count >= ev.capacity) return "full";
+    return "open";
+  };
+  const myCode = () => { try { return localStorage.getItem(mineKey); } catch { return null; } };
+
+  function render() {
+    if (!ev) return;
+    document.title = ev.title;
+    $("title").textContent = ev.title;
+    $("dchip").textContent = fDate(ev.starts_at);
+    $("mon").textContent = fmt(ev.starts_at, { month: "short" });
+    $("day").textContent = fmt(ev.starts_at, { day: "numeric" });
+    $("dlong").textContent = fmt(ev.starts_at, { weekday: "long", day: "numeric", month: "long" });
+    $("time").textContent = fTime(ev.starts_at) + " – " + fTime(ev.ends_at);
+    $("gcal").href = gcalLink(ev);
+    $("place").textContent = ev.location;
+    $("locRow").classList.toggle("hidden", !ev.location);
+    const m = safeUrl(ev.map_url); $("map").href = m; $("map").classList.toggle("hidden", !m);
+    $("closes").textContent = ev.closes_at ? t("closesOn") + fFull(ev.closes_at) : "";
+    $("desc").textContent = ev.description; $("aboutBox").classList.toggle("hidden", !ev.description);
+    const s = status(), mine = myCode(), o = $("open");
+    o.textContent = mine ? t("tixh") : s === "closed" ? t("closed") : s === "full" ? t("full") : t("reg");
+    o.disabled = !mine && s !== "open";
+    $("sub").textContent = ev.capacity && s === "open" ? t("seatsLeft")(ev.capacity - count) : t("quick");
+    renderExtra();
+  }
+
+  function renderExtra() {
+    const keep = {}; document.querySelectorAll("#extra [data-f]").forEach(e => keep[e.dataset.f] = e.type === "checkbox" ? e.checked : e.value);
+    $("extra").innerHTML = (ev.fields || []).map(f => {
+      const id = "f_" + esc(f.id), req = f.required ? " *" : "";
+      if (f.type === "checkbox") return `<label class="check"><input type="checkbox" id="${id}" data-f="${esc(f.id)}"> ${esc(f.label)}${req}</label>`;
+      if (f.type === "select") return `<label for="${id}">${esc(f.label)}${req}</label><select id="${id}" data-f="${esc(f.id)}"><option value="">${esc(t("choose"))}</option>${(f.options || []).map(o => `<option>${esc(o)}</option>`).join("")}</select>`;
+      return `<label for="${id}">${esc(f.label)}${req}</label><input id="${id}" data-f="${esc(f.id)}" ${f.type === "number" ? 'type="number" inputmode="numeric"' : ""} maxlength="300">`;
+    }).join("");
+    document.querySelectorAll("#extra [data-f]").forEach(e => { const v = keep[e.dataset.f]; if (v !== undefined) e.type === "checkbox" ? e.checked = v : e.value = v; });
+  }
+
+  $("open").addEventListener("click", () => {
+    const mine = myCode();
+    if (mine) return location.href = "ticket.html?c=" + encodeURIComponent(mine);
+    if (status() !== "open") return;
+    $("err").textContent = ""; $("regSheet").classList.add("on"); $("fn").focus();
+  });
+  $("cancel").addEventListener("click", () => $("regSheet").classList.remove("on"));
+  $("regSheet").addEventListener("click", e => { if (e.target === $("regSheet")) $("regSheet").classList.remove("on"); });
+  addEventListener("keydown", e => { if (e.key === "Escape") $("regSheet").classList.remove("on"); });
+
+  $("form").addEventListener("submit", async e => {
+    e.preventDefault();
+    const name = $("fn").value.trim(), phone = $("ph").value.replace(/[\s-]/g, ""), email = $("em").value.trim();
+    const answers = {}; let ok = name.length >= 2 && /^\+?\d{7,15}$/.test(phone) && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email);
+    for (const f of ev.fields || []) {
+      const el = document.querySelector(`#extra [data-f="${CSS.escape(f.id)}"]`);
+      const v = f.type === "checkbox" ? (el.checked ? "true" : "") : el.value.trim();
+      if (f.required && !v) ok = false;
+      answers[f.id] = v;
+    }
+    if (!ok) { $("err").textContent = t("errFill"); return; }
+    $("submit").disabled = true; $("submit").textContent = t("sending");
+    const { data, error } = await sb.rpc("register", { p_slug: slug, p_name: name, p_phone: phone, p_email: email, p_answers: answers });
+    $("submit").disabled = false; $("submit").textContent = t("confirm");
+    if (error) { $("err").textContent = errText(error); return; }
+    try { localStorage.setItem(mineKey, data); } catch {}
+    location.href = "ticket.html?c=" + encodeURIComponent(data) + "&new=1";
+  });
+
+  initLang(render);
+  (async () => {
+    if (!slug) { $("msg").textContent = t("eventNF"); return; }
+    const { data, error } = await sb.from("events").select("*").eq("slug", slug).maybeSingle();
+    if (error || !data) { $("msg").textContent = t("eventNF"); return; }
+    ev = data;
+    const r = await sb.rpc("reg_count", { p_slug: slug }); count = r.data || 0;
+    $("msg").classList.add("hidden"); $("ev").classList.remove("hidden");
+    $("bar").classList.toggle("hidden", !ev.published);
+    render();
+  })();
+}
+</script>
+</body>
+</html>
