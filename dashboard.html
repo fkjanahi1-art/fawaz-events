@@ -24,7 +24,8 @@
       <div class="err" id="aErr" role="alert"></div>
       <button class="btn" type="submit" id="aBtn" style="width:100%" data-t="login"></button>
     </form>
-    <p style="text-align:center;margin:16px 0 4px"><a href="#" id="aSwitch" data-t="noAcc"></a></p>
+    <p style="text-align:center;margin:16px 0 4px"><a href="#" id="aForgot" data-t="forgot"></a></p>
+    <p style="text-align:center;margin:8px 0 4px"><a href="#" id="aSwitch" data-t="noAcc"></a></p>
   </div>
 </main>
 
@@ -40,7 +41,10 @@
 <script src="app.js"></script>
 <script>
 {
-  let me = null, signup = false, scanner = null;
+  Object.assign(T.ar, { forgot: "نسيت كلمة المرور؟", sendLink: "أرسل رابط تغيير كلمة المرور", linkSent: "أرسلنا لك رابط على الإيميل. افتحه وحط كلمة مرور جديدة.", newPass: "كلمة مرور جديدة", setPass: "حفظ كلمة المرور", passSaved: "تم تغيير كلمة المرور ✓", notConfirmed: "ما تم تأكيد الإيميل. افتح رسالة التأكيد أولاً.", shortPass: "كلمة المرور لازم تكون 8 أحرف أو أكثر." });
+  Object.assign(T.en, { forgot: "Forgot password?", sendLink: "Send reset link", linkSent: "We emailed you a link. Open it to set a new password.", newPass: "New password", setPass: "Save password", passSaved: "Password changed ✓", notConfirmed: "Email not confirmed yet. Open the confirmation email first.", shortPass: "Password must be at least 8 characters." });
+  const dashUrl = location.origin + location.pathname;
+  let me = null, signup = false, scanner = null, mode = "login", recovering = /type=recovery/.test(location.hash);
   const V = () => $("view");
   const isAdmin = () => me?.role === "admin";
   const canCreate = () => ["organizer", "admin"].includes(me?.role);
@@ -51,33 +55,55 @@
   const publicUrl = slug => new URL("event.html?e=" + encodeURIComponent(slug), location.href).href;
 
   // ---------- Auth ----------
+  // mode: login | signup | forgot | newpass
   function showAuth() {
+    signup = mode === "signup";
     $("app").classList.add("hidden"); $("logout").classList.add("hidden"); $("auth").classList.remove("hidden");
-    $("nameBox").classList.toggle("hidden", !signup);
-    $("authH").dataset.t = $("aBtn").dataset.t = signup ? "signup" : "login";
-    $("aSwitch").dataset.t = signup ? "haveAcc" : "noAcc";
-    $("aPass").autocomplete = signup ? "new-password" : "current-password";
+    $("nameBox").classList.toggle("hidden", mode !== "signup");
+    $("aEmail").classList.toggle("hidden", mode === "newpass"); $("aEmail").previousElementSibling.classList.toggle("hidden", mode === "newpass");
+    $("aPass").classList.toggle("hidden", mode === "forgot"); $("aPass").previousElementSibling.classList.toggle("hidden", mode === "forgot");
+    $("aPass").previousElementSibling.dataset.t = mode === "newpass" ? "newPass" : "password";
+    $("authH").dataset.t = { login: "login", signup: "signup", forgot: "forgot", newpass: "newPass" }[mode];
+    $("aBtn").dataset.t = { login: "login", signup: "signup", forgot: "sendLink", newpass: "setPass" }[mode];
+    $("aSwitch").dataset.t = mode === "signup" ? "haveAcc" : mode === "login" ? "noAcc" : "haveAcc";
+    $("aForgot").classList.toggle("hidden", mode !== "login");
+    $("aSwitch").classList.toggle("hidden", mode === "newpass");
+    $("aPass").autocomplete = mode === "login" ? "current-password" : "new-password";
     applyLang();
   }
-  $("aSwitch").addEventListener("click", e => { e.preventDefault(); signup = !signup; $("aErr").textContent = ""; showAuth(); });
+  const msg = (text, ok) => { $("aErr").style.color = ok ? "var(--ok)" : "var(--bad)"; $("aErr").textContent = text; };
+  $("aSwitch").addEventListener("click", e => { e.preventDefault(); mode = mode === "login" ? "signup" : "login"; msg(""); showAuth(); });
+  $("aForgot").addEventListener("click", e => { e.preventDefault(); mode = "forgot"; msg(""); showAuth(); });
   $("authForm").addEventListener("submit", async e => {
     e.preventDefault();
     const email = $("aEmail").value.trim(), password = $("aPass").value;
-    $("aErr").textContent = ""; $("aBtn").disabled = true;
-    if (signup) {
-      const { data, error } = await sb.auth.signUp({ email, password, options: { data: { full_name: $("aName").value.trim() } } });
-      $("aBtn").disabled = false;
-      if (error) { $("aErr").textContent = error.message; return; }
-      if (!data.session) { $("aErr").style.color = "var(--ok)"; $("aErr").textContent = t("checkEmail"); signup = false; showAuth(); }
-    } else {
-      const { error } = await sb.auth.signInWithPassword({ email, password });
-      $("aBtn").disabled = false;
-      if (error) $("aErr").textContent = t("badLogin");
-    }
+    msg("");
+    if ((mode === "signup" || mode === "newpass") && password.length < 8) { msg(t("shortPass")); return; }
+    $("aBtn").disabled = true;
+    try {
+      if (mode === "signup") {
+        const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: dashUrl, data: { full_name: $("aName").value.trim() } } });
+        if (error) return msg(error.message);
+        if (!data.session) { mode = "login"; showAuth(); msg(t("checkEmail"), true); }
+      } else if (mode === "forgot") {
+        const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: dashUrl });
+        if (error) return msg(error.message);
+        msg(t("linkSent"), true);
+      } else if (mode === "newpass") {
+        const { error } = await sb.auth.updateUser({ password });
+        if (error) return msg(error.message);
+        recovering = false; $("aPass").value = ""; toast(t("passSaved"));
+        const { data } = await sb.auth.getSession(); loadMe(data.session);
+      } else {
+        const { error } = await sb.auth.signInWithPassword({ email, password });
+        if (error) msg(error.code === "email_not_confirmed" ? t("notConfirmed") : t("badLogin"));
+      }
+    } finally { $("aBtn").disabled = false; }
   });
   $("logout").addEventListener("click", () => sb.auth.signOut());
 
   async function loadMe(session) {
+    if (recovering) { mode = "newpass"; showAuth(); return; }
     if (!session) { me = null; showAuth(); return; }
     const { data } = await sb.from("profiles").select("*").eq("id", session.user.id).maybeSingle();
     me = data || { id: session.user.id, email: session.user.email, role: "pending" };
@@ -85,6 +111,7 @@
     route();
   }
   sb.auth.onAuthStateChange((ev, session) => {
+    if (ev === "PASSWORD_RECOVERY") { recovering = true; setTimeout(() => loadMe(session), 0); return; }
     // Only react to real sign-in / sign-out, not hourly token refreshes (which would wipe a form being edited).
     if (ev === "INITIAL_SESSION" || ev === "SIGNED_OUT" || (ev === "SIGNED_IN" && session?.user?.id !== me?.id))
       setTimeout(() => loadMe(session), 0);
